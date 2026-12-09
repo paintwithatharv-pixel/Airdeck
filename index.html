@@ -1,0 +1,473 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AirDeck 4 – Jarvis AR</title>
+<meta name="claude:search" content="Phone web app with floating YouTube, Spotify and stock windows that stay fixed in the room using the gyroscope. Say Jarvis and it answers Yes sir, then runs voice commands like play a song. Hand gestures: pinch, open palm radial menu, two fists to stretch. Has split-screen VR mode.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--glass:rgba(14,14,20,.8);--line:rgba(255,255,255,.2);--fg:#fff;--accent:#22d3ee;color-scheme:dark}
+html,body{height:100%;margin:0;background:#000;color:var(--fg);font:14px/1.4 system-ui,-apple-system,sans-serif;overflow:hidden;overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
+.eye{position:fixed;top:0;bottom:0;left:0;width:100vw;overflow:hidden;background:#000}
+#eyeR{display:none;pointer-events:none}
+body.vr .eye{width:50vw}
+body.vr #eyeR{display:block;left:50vw}
+body.vr #dock{display:none}
+body.vr::after{content:"";position:fixed;left:50%;top:0;bottom:0;width:2px;margin-left:-1px;background:#000;z-index:200;pointer-events:none}
+#cam{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
+#ov{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:50}
+.world{position:absolute;left:50%;top:50%;width:0;height:0;will-change:transform}
+.panel{position:absolute;display:none;background:var(--glass);border:1px solid var(--line);border-radius:18px;overflow:hidden;box-shadow:0 10px 34px rgba(0,0,0,.55);will-change:transform}
+.panel.on{display:block}
+.hd{display:flex;align-items:center;justify-content:space-between;padding:6px 8px 6px 14px;font-weight:600;cursor:grab;touch-action:none;user-select:none;border-bottom:1px solid var(--line)}
+.hd button{min-height:30px;width:30px;padding:0;border-radius:50%}
+.panel iframe{display:block;border:0;width:100%;background:#000}
+#p-yt{width:340px}#p-yt iframe{aspect-ratio:16/9}
+#p-sp{width:300px}#p-sp iframe{height:352px}
+#p-st{width:340px}#p-st iframe{height:260px}
+body.vr #p-yt{width:280px}
+body.vr #p-sp{width:250px}body.vr #p-sp iframe{height:152px}
+body.vr #p-st{width:280px}body.vr #p-st iframe{height:170px}
+.row{display:flex;gap:6px;padding:8px;justify-content:center}
+button{font:inherit;color:var(--fg);background:rgba(255,255,255,.12);border:1px solid var(--line);border-radius:999px;padding:8px 14px;min-height:42px}
+button:active{background:rgba(255,255,255,.3)}
+#menu{position:absolute;inset:0;display:none;z-index:40;pointer-events:none;background:radial-gradient(circle at 50% 50%,rgba(0,0,0,.25),rgba(0,0,0,.5))}
+#menu.on{display:block}
+.mi{position:absolute;width:62px;height:62px;padding:0;border-radius:50%;font-size:22px;line-height:1;border:2px solid rgba(255,255,255,.55);pointer-events:auto;transition:transform .12s,box-shadow .12s}
+.mi small{display:block;font-size:9px;margin-top:3px;opacity:.95;font-weight:600}
+.mi.act{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
+.mi.hov{transform:scale(1.22);box-shadow:0 0 0 3px #fff,0 0 24px var(--accent);z-index:3}
+.mi::after{content:"";position:absolute;inset:-8px;border-radius:50%;background:conic-gradient(var(--accent) calc(var(--p,0)*360deg),transparent 0);-webkit-mask:radial-gradient(circle,transparent 62%,#000 64%);mask:radial-gradient(circle,transparent 62%,#000 64%);pointer-events:none}
+#hub{position:absolute;width:78px;height:78px;margin:-39px 0 0 -39px;border-radius:50%;background:var(--glass);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;text-align:center;font-size:11px;font-weight:600;pointer-events:none}
+#cur{position:absolute;left:-16px;top:-16px;width:32px;height:32px;border:3px solid var(--accent);border-radius:50%;pointer-events:none;z-index:60;display:none}
+#cur.pin{background:rgba(34,211,238,.55)}#cur.hit{background:#fff}
+#orb{position:absolute;top:calc(env(safe-area-inset-top,0px) + 32px);left:50%;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:#555;z-index:30;pointer-events:none}
+#orb.listen{background:var(--accent);box-shadow:0 0 8px var(--accent)}
+#orb.awake{background:#fff;box-shadow:0 0 20px 7px var(--accent)}
+#orb.busy{background:#a78bfa;box-shadow:0 0 18px 6px #a78bfa}
+#dock{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 10px);display:flex;gap:4px;background:var(--glass);border:1px solid var(--line);border-radius:999px;padding:5px;z-index:30;transition:opacity .3s;max-width:94vw;overflow-x:auto}
+#dock.hide{opacity:0;pointer-events:none}
+#dock button{padding:0;width:36px;min-height:38px;font-size:18px;flex:none}
+#st{position:absolute;left:0;right:0;top:calc(env(safe-area-inset-top,0px) + 8px);text-align:center;z-index:30;pointer-events:none;text-shadow:0 1px 4px #000;font-size:12px}
+#intro{position:fixed;inset:0;z-index:300;display:flex;align-items:center;justify-content:center;background:#07080c;padding:24px;overflow:auto}
+#intro div{max-width:360px;text-align:center}
+#intro h1{margin:0 0 8px;font-size:28px}
+#intro p{opacity:.8;margin:0 0 14px}
+#intro button{display:block;width:100%;margin:8px 0;font-size:16px;font-weight:700;padding:14px}
+#go{background:var(--accent);color:#04222a;border:0}
+</style>
+</head>
+<body>
+<div class="eye" id="eyeL">
+<video id="cam" playsinline muted autoplay></video>
+<canvas id="ov"></canvas>
+<div class="world" id="world">
+<div class="panel" id="p-yt"><div class="hd" data-drag="yt"><span>▶ YouTube</span><button data-a="yt">✕</button></div><iframe id="ytf" allow="autoplay; encrypted-media; fullscreen" allowfullscreen></iframe>
+<div class="row"><button data-a="m10">−10s</button><button data-a="pp">Play / Pause</button><button data-a="p10">+10s</button></div></div>
+<div class="panel" id="p-sp"><div class="hd" data-drag="sp"><span>♪ Spotify</span><button data-a="sp">✕</button></div><iframe id="spf" allow="autoplay; encrypted-media"></iframe></div>
+<div class="panel" id="p-st"><div class="hd" data-drag="st"><span>📈 Markets</span><button data-a="st">✕</button></div><iframe id="stf"></iframe>
+<div class="row"><button data-a="sym" data-s="NASDAQ:NVDA">NVDA</button><button data-a="sym" data-s="NASDAQ:AAPL">AAPL</button><button data-a="sym" data-s="NASDAQ:TSLA">TSLA</button><button data-a="sym" data-s="NSE:RELIANCE">RIL</button></div></div>
+</div>
+<div id="menu"></div>
+<div id="cur"></div>
+<div id="orb"></div>
+<div id="st"></div>
+</div>
+<div class="eye" id="eyeR"></div>
+<div id="dock" class="hide"></div>
+
+<div id="intro"><div>
+<h1>AirDeck 4</h1>
+<p>Say <b>“Jarvis”</b>, wait for “Yes sir”, then speak: <i>play Despacito</i>, <i>show Nvidia stock</i>, <i>pause</i>, <i>bigger</i>, <i>VR mode</i>.<br><br>Open palm = menu · Pinch = click · Two fists = stretch</p>
+<button id="go">Start (normal view)</button>
+<button id="govr">Start in VR mode (headset)</button>
+<p style="margin:12px 0 0;font-size:12px">Allow camera, motion and microphone. Double-tap the screen to leave VR mode.</p>
+</div></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" crossorigin="anonymous"></script>
+<script>
+const $=s=>document.querySelector(s),dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]),wrap=a=>((a+540)%360)-180,clamp=(v,a,b)=>Math.min(b,Math.max(a,v)),vib=n=>{try{navigator.vibrate&&navigator.vibrate(n)}catch(_){}};
+const video=$('#cam'),cv=$('#ov'),ctx=cv.getContext('2d'),cur=$('#cur'),st=$('#st'),orbEl=$('#orb'),menu=$('#menu'),dock=$('#dock'),eyeR=$('#eyeR'),world=$('#world'),ytL=$('#ytf');
+let vr=false,ytR=null,rcv=null,rctx=null,pairs=[],facing='environment',stream,hands,busy=false,skel=true,sx=0,sy=0,have=false,pinch=false,drag=null,gs=null,palmT=0,palmLock=false,fistT=0,hov=null,hovT=0,menuAt=0,ytT={L:0,R:0},ytState=-1,z=20,lt=0,dt,nt,lastP=null,gyro=false;
+const DWELL=650;
+const PN={yt:{el:$('#p-yt'),x:0,y:0,s:1},sp:{el:$('#p-sp'),x:0,y:0,s:1},st:{el:$('#p-st'),x:0,y:0,s:1}};
+const g={yaw:0,pitch:0,roll:0},tg={yaw:0,pitch:0,roll:0},ref={yaw:0,pitch:0},T={tx:0,ty:0,roll:0};
+const ew=()=>vr?innerWidth/2:innerWidth;
+const CONN=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+const ITEMS=[['▶','#e53935','yt','YouTube'],['♪','#1db954','sp','Spotify'],['📈','#1e88e5','st','Stocks'],['🎙','#8e24aa','jarvis','Jarvis'],['🥽','#00acc1','vr','VR view'],['🎯','#43a047','recenter','Recenter'],['🔄','#fb8c00','flip','Camera'],['✕','#455a64','closeall','Close all']];
+const DOCK=[...ITEMS.slice(0,7),['🦴','','skel','Hand lines'],['🔑','','key','YouTube key']];
+const tv=s=>`https://s.tradingview.com/widgetembed/?symbol=${encodeURIComponent(s)}&interval=D&theme=dark&style=1&hidesidetoolbar=1&locale=en`;
+const cmd=(f,func,args)=>f&&f.contentWindow&&f.contentWindow.postMessage(JSON.stringify({event:'command',func,args:args||[]}),'*');
+const ytc=(func,args)=>{cmd(ytL,func,args);cmd(ytR,func,args)};
+const listen=(f,id)=>{try{f.contentWindow.postMessage(JSON.stringify({event:'listening',id,channel:'widget'}),'*')}catch(_){}};
+const apply=p=>{p.el.style.left=p.x+'px';p.el.style.top=p.y+'px';p.el.style.transform=`translate(-50%,-50%) scale(${p.s})`};
+function note(t,ms){st.textContent=t;clearTimeout(nt);if(t)nt=setTimeout(()=>{st.textContent=''},ms||5000)}
+
+function size(){cv.width=ew();cv.height=innerHeight;if(rcv){rcv.width=cv.width;rcv.height=cv.height}}
+addEventListener('resize',size);size();
+
+const hub=document.createElement('div');hub.id='hub';hub.textContent='Menu';menu.appendChild(hub);
+ITEMS.forEach(([ic,col,a,lb])=>{const m=document.createElement('button');m.className='mi';m.dataset.a=a;m.dataset.l=lb;m.style.background=col;m.innerHTML=ic+'<small>'+lb+'</small>';menu.appendChild(m)});
+DOCK.forEach(([ic,col,a,lb])=>{const d=document.createElement('button');d.dataset.a=a;d.title=lb;d.textContent=ic;dock.appendChild(d)});
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-a]');if(!b)return;
+  act(b.dataset.a,b);
+  if(b.closest('#menu'))hideMenu();
+});
+function showDock(){dock.classList.remove('hide');clearTimeout(dt);dt=setTimeout(()=>dock.classList.add('hide'),5000)}
+const refreshAct=()=>menu.querySelectorAll('.mi').forEach(m=>{const p=PN[m.dataset.a];if(p)m.classList.toggle('act',p.el.classList.contains('on'));if(m.dataset.a==='vr')m.classList.toggle('act',vr)});
+
+/* gyro: windows are fixed in the world, the view moves */
+function toWorld(x,y){const vx=x-ew()/2,vy=y-innerHeight/2,r=T.roll*Math.PI/180,c=Math.cos(r),s=Math.sin(r);return[vx*c-vy*s-T.tx,vx*s+vy*c-T.ty]}
+function onOri(e){
+  if(e.alpha==null)return;
+  const r=Math.PI/180,a=e.alpha*r,b=e.beta*r,q=e.gamma*r,cA=Math.cos(a),sA=Math.sin(a),cB=Math.cos(b),sB=Math.sin(b),cG=Math.cos(q),sG=Math.sin(q);
+  const f=[-(cG*sA*sB+cA*sG),-(sA*sG-cA*cG*sB),-(cB*cG)];
+  const X=[cA*cG-sA*sB*sG,cG*sA+cA*sB*sG,-cB*sG],Y=[-cB*sA,cA*cB,sB];
+  const ang=(((screen.orientation?screen.orientation.angle:window.orientation)||0)+360)%360;
+  const S=ang===90?X:ang===180?Y.map(v=>-v):ang===270?X.map(v=>-v):Y;
+  tg.yaw=Math.atan2(f[0],f[1])/r;tg.pitch=Math.asin(clamp(f[2],-1,1))/r;
+  const len=Math.hypot(f[0],f[1]);
+  if(len>.25)tg.roll=Math.atan2((S[0]*f[1]-S[1]*f[0])/len,-f[2]*(f[0]*S[0]+f[1]*S[1])/len+len*S[2])/r;
+  if(!gyro){gyro=true;g.yaw=tg.yaw;g.pitch=tg.pitch;g.roll=tg.roll;recenter(true)}
+}
+function recenter(quiet){
+  ref.yaw=g.yaw;ref.pitch=g.pitch;
+  if(quiet)return;
+  const open=Object.values(PN).filter(p=>p.el.classList.contains('on'));
+  let tot=open.reduce((n,p)=>n+p.el.offsetWidth*p.s+16,-16),x=-tot/2;
+  open.forEach(p=>{const w=p.el.offsetWidth*p.s;p.x=x+w/2;p.y=0;x+=w+16;apply(p)});
+}
+function tick(){
+  /* adaptive smoothing: tiny moves are filtered hard (no jitter), fast moves follow instantly */
+  let d=wrap(tg.yaw-g.yaw);g.yaw+=d*clamp(.12+Math.abs(d)/6,.12,.9);
+  d=tg.pitch-g.pitch;g.pitch+=d*clamp(.12+Math.abs(d)/6,.12,.9);
+  d=wrap(tg.roll-g.roll);g.roll+=d*clamp(.12+Math.abs(d)/6,.12,.9);
+  const k=ew()/(vr?48:62);
+  T.tx=-wrap(g.yaw-ref.yaw)*k;T.ty=(g.pitch-ref.pitch)*k;T.roll=g.roll;
+  world.style.transform=`translate3d(0,0,0) rotate(${-T.roll.toFixed(2)}deg) translate(${T.tx.toFixed(1)}px,${T.ty.toFixed(1)}px)`;
+  if(vr&&pairs.length)sync();
+  requestAnimationFrame(tick);
+}
+tick();
+
+function togglePanel(id){
+  const p=PN[id],on=p.el.classList.toggle('on');
+  if(on){
+    const w=toWorld(ew()/2,innerHeight/2);
+    p.x=w[0];p.y=w[1];p.s=vr?.85:1;apply(p);p.el.style.zIndex=++z;lastP=p;
+    if(!p.el.dataset.l){
+      p.el.dataset.l=1;
+      if(id==='yt')ytL.src='https://www.youtube.com/embed/aqz-KE-bpKQ?enablejsapi=1&playsinline=1&rel=0';
+      if(id==='sp')$('#spf').src='https://open.spotify.com/embed/playlist/37i9dQZF1DXcBWIGoYBM5M?theme=0';
+      if(id==='st')$('#stf').src=tv('NASDAQ:NVDA');
+    }
+  }
+  refreshAct();
+}
+const openP=id=>{if(!PN[id].el.classList.contains('on'))togglePanel(id);lastP=PN[id]};
+function act(a,b){
+  if(PN[a])togglePanel(a);
+  else if(a==='vr')setVR(!vr);
+  else if(a==='recenter')recenter();
+  else if(a==='jarvis')summon();
+  else if(a==='flip'){facing=facing==='user'?'environment':'user';startCam()}
+  else if(a==='skel')skel=!skel;
+  else if(a==='key'){try{const k=prompt('Optional: paste a free YouTube Data API key so Jarvis can search YouTube reliably');if(k)localStorage.setItem('ytkey',k.trim())}catch(_){}}
+  else if(a==='closeall'){Object.values(PN).forEach(p=>p.el.classList.remove('on'));refreshAct()}
+  else if(a==='m10')ytc('seekTo',[Math.max(0,ytT.L-10),true]);
+  else if(a==='p10')ytc('seekTo',[ytT.L+10,true]);
+  else if(a==='pp')ytc(ytState===1?'pauseVideo':'playVideo');
+  else if(a==='sym')$('#stf').src=tv(b.dataset.s);
+}
+ytL.addEventListener('load',()=>listen(ytL,1));
+addEventListener('message',e=>{
+  if(typeof e.data!=='string'||!/youtube/.test(e.origin))return;
+  const k=ytR&&e.source===ytR.contentWindow?'R':'L';
+  try{const i=JSON.parse(e.data).info;if(i){if(i.currentTime!=null)ytT[k]=i.currentTime;if(k==='L'&&i.playerState!=null)ytState=i.playerState}}catch(_){}
+});
+setInterval(()=>{if(vr&&ytR&&ytState===1&&Math.abs(ytT.L-ytT.R)>.4)cmd(ytR,'seekTo',[ytT.L,true])},2000);
+
+/* ===== Jarvis voice assistant ===== */
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition,WAKE=/\b(jarvis|jervis|jarwis|harvis|travis|garvis)\b/;
+let rec,voiceOn=false,awake=false,speaking=false,endAt=0,buf='',awakeT;
+const orb=s=>{orbEl.className=s};
+function say(t,cb){
+  if(!window.speechSynthesis){cb&&cb();return}
+  speechSynthesis.cancel();speaking=true;orb('busy');
+  const u=new SpeechSynthesisUtterance(t),vs=speechSynthesis.getVoices();
+  u.voice=vs.find(v=>/en-GB/i.test(v.lang)&&/male|daniel|uk english male/i.test(v.name))||vs.find(v=>/en-GB/i.test(v.lang))||vs.find(v=>/^en/i.test(v.lang))||null;
+  u.pitch=.85;u.rate=1.02;
+  u.onend=u.onerror=()=>{speaking=false;endAt=Date.now();orb(awake?'awake':voiceOn?'listen':'off');cb&&cb()};
+  speechSynthesis.speak(u);
+}
+function startVoice(){
+  if(!SR){note('Voice commands need Chrome on Android');return}
+  if(rec)return;
+  rec=new SR();rec.lang='en-IN';rec.continuous=true;rec.interimResults=true;
+  rec.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++)handle(e.results[i][0].transcript,e.results[i].isFinal)};
+  rec.onend=()=>{if(voiceOn)setTimeout(()=>{try{rec.start()}catch(_){}},300)};
+  rec.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed'){voiceOn=false;orb('off');note('Microphone blocked. Allow it and reload.')}};
+  voiceOn=true;try{rec.start()}catch(_){}orb('listen');note('Say “Jarvis”',4000);
+}
+function sleep(){awake=false;orb(voiceOn?'listen':'off')}
+function after(){if(buf){const c=buf.replace(WAKE,'').trim();buf='';if(c)exec(c)}}
+function summon(){
+  if(!voiceOn)startVoice();
+  awake=true;orb('awake');clearTimeout(awakeT);awakeT=setTimeout(sleep,10000);say('Yes sir',after);
+}
+function handle(t,final){
+  t=t.toLowerCase().trim();if(!t||/^yes sir/.test(t))return;
+  if(speaking||Date.now()-endAt<600){if(final)buf=t;return}
+  note('🎙 '+t,3000);
+  const m=t.match(WAKE);
+  if(!awake){
+    if(!m)return;
+    awake=true;orb('awake');clearTimeout(awakeT);awakeT=setTimeout(sleep,10000);
+    if(final)buf=t.slice(m.index+m[0].length).trim();
+    say('Yes sir',after);
+  }else if(final){const c=t.replace(WAKE,'').trim();if(c)exec(c)}
+}
+function exec(c){
+  awake=false;clearTimeout(awakeT);orb('listen');
+  Promise.resolve(run(c)).then(r=>{if(r)say(r)}).catch(()=>say('Sorry sir, something went wrong'));
+}
+const STK={nvidia:'NASDAQ:NVDA',apple:'NASDAQ:AAPL',tesla:'NASDAQ:TSLA',microsoft:'NASDAQ:MSFT',google:'NASDAQ:GOOGL',amazon:'NASDAQ:AMZN',meta:'NASDAQ:META',reliance:'NSE:RELIANCE',tcs:'NSE:TCS',infosys:'NSE:INFY',nifty:'NSE:NIFTY',bitcoin:'BITSTAMP:BTCUSD',gold:'OANDA:XAUUSD'};
+const PNAME={youtube:'yt',spotify:'sp',stock:'st',stocks:'st',market:'st',markets:'st'};
+function scaleTop(f){const p=lastP&&lastP.el.classList.contains('on')?lastP:Object.values(PN).find(p=>p.el.classList.contains('on'));if(!p)return'Nothing is open, sir';p.s=clamp(p.s*f,.35,3.2);apply(p);return''}
+function run(c){
+  c=c.toLowerCase().replace(/[.,!?']/g,'').trim();let m;
+  if(!c)return'';
+  if(/^(stop|cancel|never mind|nevermind|go to sleep|thats all)$/.test(c))return'As you wish, sir';
+  if(m=c.match(/^(?:play|watch|search for|search|find)\s+(.+?)(?:\s+on youtube)?$/)){
+    if(/^(spotify|music|songs?)$/.test(m[1])){openP('sp');return'Opening Spotify, sir'}
+    return ytPlay(m[1]);
+  }
+  if(/^(pause|stop)(\s+the)?(\s+video|\s+playing)?$/.test(c)){ytc('pauseVideo');return'Paused, sir'}
+  if(/^(resume|continue|unpause)(\s+the)?(\s+video)?$/.test(c)){ytc('playVideo');return'Resuming'}
+  if(m=c.match(/^(?:forward|skip|go forward|fast forward)(?:\s+(\d+))?/)){ytc('seekTo',[ytT.L+(+m[1]||10),true]);return''}
+  if(m=c.match(/^(?:back|rewind|go back)(?:\s+(\d+))?/)){ytc('seekTo',[Math.max(0,ytT.L-(+m[1]||10)),true]);return''}
+  if(/(^|\s)mute$/.test(c)){ytc('mute');return''}
+  if(/unmute/.test(c)){ytc('unMute');return''}
+  if(m=c.match(/^(?:open|show|launch|start|bring up)\s+(youtube|spotify|stocks?|markets?)$/)){openP(PNAME[m[1]]);return'Opening '+m[1]+', sir'}
+  if(m=c.match(/^(?:show|open|check|get|bring up)?\s*(?:me\s+)?(?:the\s+)?([a-z0-9 ]+?)\s+(?:stock|stocks|share|shares|price|chart)$/)){
+    const w=m[1].trim(),sym=STK[w]||w.replace(/\s+/g,'').toUpperCase();
+    openP('st');$('#stf').src=tv(sym);return'Showing '+w+', sir';
+  }
+  if(/^(close|hide)\s+(all|everything)/.test(c)){act('closeall');return'All windows closed'}
+  if(m=c.match(/^(?:close|hide)\s+(youtube|spotify|stocks?|markets?)/)){const p=PN[PNAME[m[1]]];if(p.el.classList.contains('on'))togglePanel(PNAME[m[1]]);return''}
+  if(/(bigger|larger|zoom in|increase|expand)/.test(c))return scaleTop(1.3);
+  if(/(smaller|shrink|zoom out|decrease|reduce)/.test(c))return scaleTop(.77);
+  if(/(vr|headset|split screen)/.test(c)){const off=/(off|exit|normal|stop|leave|disable)/.test(c);setVR(!off);return off?'Normal view, sir':'VR mode on, sir'}
+  if(/(recenter|re center|reset view|bring them back|center)/.test(c)){recenter();return'Done, sir'}
+  if(/(hide|remove|off).*(hand|skeleton|lines)/.test(c)){skel=false;return''}
+  if(/(show|add|on).*(hand|skeleton|lines)/.test(c)){skel=true;return''}
+  if(/time/.test(c))return'It is '+new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+  if(/(hello|hi|hey|who are you|are you there|thank)/.test(c))return'At your service, sir';
+  return'Sorry sir, I did not catch that';
+}
+async function findVideo(q){
+  const e=encodeURIComponent(q),get=u=>{const a=new AbortController();setTimeout(()=>a.abort(),5000);return fetch(u,{signal:a.signal}).then(r=>r.json())};
+  let key='';try{key=localStorage.getItem('ytkey')||''}catch(_){}
+  if(key)try{const j=await get(`https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&maxResults=1&q=${e}&key=${key}`);if(j.items&&j.items[0])return j.items[0].id.videoId}catch(_){}
+  for(const u of[`https://pipedapi.kavin.rocks/search?q=${e}&filter=videos`,`https://yewtu.be/api/v1/search?q=${e}&type=video`])
+    try{const j=await get(u),it=(j.items||j)[0];if(it){const id=it.videoId||(it.url||'').split('v=')[1];if(id)return id.split('&')[0]}}catch(_){}
+  return null;
+}
+async function ytPlay(q){
+  openP('yt');
+  const id=await findVideo(q);
+  if(!id)return'Sorry sir, I could not search YouTube. Add a YouTube key with the key button';
+  ytState=-1;ytL.src=`https://www.youtube.com/embed/${id}?enablejsapi=1&playsinline=1&rel=0&autoplay=1`;
+  return'Playing '+q+', sir';
+}
+
+/* ===== VR: right eye is a live copy of the left eye ===== */
+function buildR(){
+  const L=$('#eyeL');eyeR.innerHTML=L.innerHTML;
+  const lo=[...L.querySelectorAll('*')],co=[...eyeR.querySelectorAll('*')];
+  pairs=[];lo.forEach((o,i)=>{if(o.matches('.world,.panel,.mi,#menu,#hub,#cur,#orb,#st,iframe,video'))pairs.push([o,co[i]])});
+  ytR=eyeR.querySelector('#ytf');
+  ytR.addEventListener('load',()=>{listen(ytR,2);setTimeout(()=>cmd(ytR,'mute'),500)});
+  rcv=eyeR.querySelector('canvas');rctx=rcv.getContext('2d');rcv.width=cv.width;rcv.height=cv.height;
+}
+function sync(){
+  for(const [o,c] of pairs){
+    if(c.className!==o.className)c.className=o.className;
+    const s=o.getAttribute('style')||'';if((c.getAttribute('style')||'')!==s)c.setAttribute('style',s);
+    if(o.tagName==='IFRAME'){const u=o.getAttribute('src');if(u&&c.getAttribute('src')!==u)c.setAttribute('src',u)}
+    if((o.id==='st'||o.id==='hub')&&c.textContent!==o.textContent)c.textContent=o.textContent;
+    if(o.tagName==='VIDEO'&&c.srcObject!==o.srcObject){c.srcObject=o.srcObject;c.play().catch(()=>{})}
+  }
+}
+async function setVR(on){
+  vr=on;hideMenu();document.body.classList.toggle('vr',on);
+  if(on){
+    try{await document.documentElement.requestFullscreen()}catch(_){}
+    try{await screen.orientation.lock('landscape')}catch(_){}
+    size();buildR();
+    if(innerHeight>innerWidth)note('Turn your phone sideways, then put it in the headset',6000);
+  }else{
+    eyeR.innerHTML='';pairs=[];ytR=null;rcv=rctx=null;
+    try{if(document.fullscreenElement)await document.exitFullscreen()}catch(_){}
+    try{screen.orientation.unlock()}catch(_){}
+    size();
+  }
+  refreshAct();
+}
+
+/* dragging windows (touch and pinch share this) */
+function startDrag(p,x,y){const w=toWorld(x,y);drag={p,ox:p.x-w[0],oy:p.y-w[1]};p.el.style.zIndex=++z;lastP=p}
+function moveDrag(x,y){const w=toWorld(x,y);drag.p.x=w[0]+drag.ox;drag.p.y=w[1]+drag.oy;apply(drag.p)}
+document.addEventListener('pointerdown',e=>{
+  const n=Date.now();if(vr&&n-lt<350)setVR(false);lt=n;
+  if(!vr)showDock();
+  const h=e.target.closest('[data-drag]');if(h&&!e.target.closest('button'))startDrag(PN[h.dataset.drag],e.clientX,e.clientY);
+});
+addEventListener('pointermove',e=>{if(drag&&!pinch)moveDrag(e.clientX,e.clientY)});
+addEventListener('pointerup',()=>{if(!pinch)drag=null});
+
+/* ===== radial hand menu ===== */
+function showMenu(x,y){
+  const R=Math.min(118,(innerHeight-130)/2),W=ew(),H=innerHeight;
+  const cx=clamp(x,R+40,W-R-40),cy=clamp(y,R+40,H-R-40);
+  hub.style.left=cx+'px';hub.style.top=cy+'px';hub.textContent='Menu';
+  menu.querySelectorAll('.mi').forEach((m,i)=>{
+    const a=-Math.PI/2+i*2*Math.PI/ITEMS.length;
+    m.style.left=(cx+R*Math.cos(a)-31)+'px';m.style.top=(cy+R*Math.sin(a)-31)+'px';
+  });
+  refreshAct();menu.classList.add('on');menuAt=performance.now();vib(20);
+}
+function hideMenu(){
+  menu.classList.remove('on');
+  if(hov){hov.classList.remove('hov');hov.style.removeProperty('--p');hov=null}
+}
+function hoverMenu(op,now){
+  const el=document.elementFromPoint(sx,sy),mi=el&&el.closest('.mi');
+  if(mi!==hov){
+    if(hov){hov.classList.remove('hov');hov.style.removeProperty('--p')}
+    hov=mi;hovT=now;
+    if(mi){mi.classList.add('hov');hub.textContent=mi.dataset.l;menuAt=now;vib(8)}else hub.textContent='Menu';
+  }else if(mi){
+    menuAt=now;
+    if(op){hovT=now;mi.style.setProperty('--p',0)}
+    else{const p=(now-hovT)/DWELL;mi.style.setProperty('--p',Math.min(p,1).toFixed(2));if(p>=1){vib(30);mi.click()}}
+  }
+}
+
+/* ===== camera + hands ===== */
+async function startCam(){
+  if(stream)stream.getTracks().forEach(t=>t.stop());
+  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing,width:{ideal:640},height:{ideal:480},frameRate:{ideal:30}},audio:false});
+  video.srcObject=stream;await video.play();
+  video.style.transform=facing==='user'?'scaleX(-1)':'none';
+}
+function map(l){
+  const vw=video.videoWidth,vh=video.videoHeight,W=ew(),H=innerHeight,s=Math.max(W/vw,H/vh);
+  const x=l.x*vw*s+(W-vw*s)/2,y=l.y*vh*s+(H-vh*s)/2;
+  return [facing==='user'?W-x:x,y];
+}
+class OE{constructor(){this.x=null;this.dx=0;this.t=0}
+  f(v,t){
+    if(this.x==null){this.x=v;this.t=t;return v}
+    const dt=Math.max((t-this.t)/1000,.001),al=fc=>{const r=2*Math.PI*fc*dt;return r/(r+1)};this.t=t;
+    this.dx+=((v-this.x)/dt-this.dx)*al(1);
+    this.x+=(v-this.x)*al(1.3+.02*Math.abs(this.dx));
+    return this.x;
+  }}
+const ox=new OE(),oy=new OE();
+function flash(){cur.classList.add('hit');setTimeout(()=>cur.classList.remove('hit'),160)}
+function press(x,y){
+  const el=document.elementFromPoint(x,y);if(!el)return;
+  const b=el.closest('button,[data-a]');
+  if(b){vib(25);b.click();flash();return}
+  const h=el.closest('[data-drag]');if(h)startDrag(PN[h.dataset.drag],x,y);
+}
+function pickPanel(m){
+  const el=document.elementFromPoint(m[0],m[1]),pe=el&&el.closest('.panel');
+  if(pe)return PN[pe.id.slice(2)];
+  let b=null,bd=1e9;
+  for(const k in PN){const p=PN[k];if(!p.el.classList.contains('on'))continue;const r=p.el.getBoundingClientRect(),d=Math.hypot(r.left+r.width/2-m[0],r.top+r.height/2-m[1]);if(d<bd){bd=d;b=p}}
+  return b;
+}
+const fist=P=>[8,12,16,20].every(i=>dist(P[i],P[0])<dist(P[i-2],P[0])*1.05);
+const openPalm=P=>[8,12,16,20].every(i=>dist(P[i],P[0])>dist(P[i-2],P[0])*1.15);
+const D=fn=>{fn(ctx);if(vr&&rctx)fn(rctx)};
+function onHand(r){
+  ctx.clearRect(0,0,cv.width,cv.height);if(vr&&rctx)rctx.clearRect(0,0,rcv.width,rcv.height);
+  const Hs=(r.multiHandLandmarks||[]).map(L=>L.map(map)),now=performance.now();
+  if(!Hs.length){cur.style.display='none';if(pinch){pinch=false;drag=null;cur.classList.remove('pin')}palmT=0;palmLock=false;fistT=0;have=false;gs=null;if(hov){hov.classList.remove('hov');hov.style.removeProperty('--p');hov=null}return}
+  if(skel)D(c=>{
+    Hs.forEach(P=>{
+      c.strokeStyle='rgba(255,255,255,.85)';c.lineWidth=2;c.beginPath();
+      CONN.forEach(([a,b])=>{c.moveTo(P[a][0],P[a][1]);c.lineTo(P[b][0],P[b][1])});c.stroke();
+      c.fillStyle='#22d3ee';c.beginPath();P.forEach(p=>{c.moveTo(p[0]+3,p[1]);c.arc(p[0],p[1],3,0,7)});c.fill();
+    });
+  });
+  /* two fists: grab the window and stretch it */
+  if(Hs.length===2&&fist(Hs[0])&&fist(Hs[1])){
+    const c2=[Hs[0][9],Hs[1][9]],d=dist(c2[0],c2[1])||1,m=[(c2[0][0]+c2[1][0])/2,(c2[0][1]+c2[1][1])/2];
+    cur.style.display='none';if(pinch){pinch=false;drag=null;cur.classList.remove('pin')}
+    if(!gs){const p=pickPanel(m);if(p){const w=toWorld(m[0],m[1]);gs={p,s0:p.s,d0:d,ox:p.x-w[0],oy:p.y-w[1]};p.el.style.zIndex=++z;lastP=p;vib(20)}}
+    if(gs){const w=toWorld(m[0],m[1]);gs.p.s=clamp(gs.s0*d/gs.d0,.35,3.2);gs.p.x=w[0]+gs.ox;gs.p.y=w[1]+gs.oy;apply(gs.p)}
+    D(c=>{c.strokeStyle='#22d3ee';c.lineWidth=4;c.beginPath();c.moveTo(c2[0][0],c2[0][1]);c.lineTo(c2[1][0],c2[1][1]);c.stroke();
+      if(gs){c.fillStyle='#fff';c.font='bold 18px system-ui';c.textAlign='center';c.fillText(Math.round(gs.p.s*100)+'%',m[0],m[1]-14)}});
+    return;
+  }
+  gs=null;
+  const P=Hs[0],t=P[8];
+  if(!have){ox.x=null;oy.x=null;have=true}
+  sx=ox.f(t[0],now);sy=oy.f(t[1],now);
+  cur.style.display='block';cur.style.transform=`translate(${sx.toFixed(1)}px,${sy.toFixed(1)}px)`;
+  const pr=dist(P[4],P[8])/(dist(P[0],P[9])||1);
+  if(!pinch&&pr<.3){pinch=true;cur.classList.add('pin');press(sx,sy)}
+  else if(pinch&&pr>.45){pinch=false;drag=null;cur.classList.remove('pin')}
+  if(pinch&&drag)moveDrag(sx,sy);
+  const op=!pinch&&pr>.5&&openPalm(P),menuOn=menu.classList.contains('on');
+  if(menuOn){
+    hoverMenu(op,now);
+    if(fist(P)){if(!fistT)fistT=now;else if(now-fistT>450)hideMenu()}else fistT=0;
+    if(now-menuAt>9000)hideMenu();
+  }else fistT=0;
+  /* hold an open palm to open (or close) the menu: a ring shows the progress */
+  if(op){
+    if(!palmLock){
+      if(!palmT)palmT=now;
+      const p=Math.min((now-palmT)/450,1);
+      D(c=>{c.lineWidth=6;c.strokeStyle='rgba(255,255,255,.25)';c.beginPath();c.arc(P[9][0],P[9][1],40,0,7);c.stroke();c.strokeStyle='#22d3ee';c.beginPath();c.arc(P[9][0],P[9][1],40,-Math.PI/2,-Math.PI/2+p*2*Math.PI);c.stroke()});
+      if(p>=1){palmLock=true;palmT=0;if(menu.classList.contains('on'))hideMenu();else showMenu(P[9][0],P[9][1])}
+    }
+  }else{palmT=0;if(!(pr>.5&&openPalm(P)))palmLock=false}
+}
+function loop(){
+  const next=()=>video.requestVideoFrameCallback?video.requestVideoFrameCallback(go):requestAnimationFrame(go);
+  async function go(){
+    if(!busy&&video.readyState>=2&&!document.hidden){busy=true;try{await hands.send({image:video})}catch(_){}busy=false}
+    next();
+  }
+  next();
+}
+async function boot(wantVR){
+  $('#intro').remove();
+  try{if(window.DeviceOrientationEvent&&DeviceOrientationEvent.requestPermission)await DeviceOrientationEvent.requestPermission()}catch(_){}
+  addEventListener('deviceorientation',onOri);
+  if(wantVR)await setVR(true);
+  try{navigator.wakeLock&&navigator.wakeLock.request('screen').catch(()=>{})}catch(_){}
+  try{await startCam()}catch(e){note('Camera blocked. Allow camera access and reload.',9000);return}
+  showDock();startVoice();
+  if(typeof Hands==='undefined'){note('Hand tracking didn’t load. Touch and voice still work.',8000);return}
+  note('Loading hand tracking…',20000);
+  try{
+    hands=new Hands({locateFile:f=>`https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/${f}`});
+    hands.setOptions({maxNumHands:2,modelComplexity:0,minDetectionConfidence:.6,minTrackingConfidence:.5});
+    hands.onResults(onHand);
+    await hands.initialize();
+  }catch(e){note('Hand tracking couldn’t start. Touch and voice still work.',8000);return}
+  note('Say “Jarvis” · Open palm = menu · Pinch = click',7000);
+  loop();
+}
+$('#go').onclick=()=>boot(false);
+$('#govr').onclick=()=>boot(true);
+</script>
+</body>
+</html>
